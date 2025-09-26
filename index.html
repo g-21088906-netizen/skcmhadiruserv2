@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="ms">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Kehadiran — Guru Lite v1.1</title>
+<style>
+:root{--bg:#f6f9ff;--ink:#0b1b2b;--muted:#667085;--card:#fff;--border:#e6eef8;--accent:#2563eb}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font-family:ui-sans-serif,-apple-system,Segoe UI,Roboto,Helvetica,Arial;color:var(--ink)}
+.container{max-width:900px;margin:auto;padding:1rem}h1{margin:.2rem 0 1rem 0;font-size:1.4rem}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:1rem;box-shadow:0 8px 22px rgba(10,45,90,.06);margin-bottom:1rem}
+.row{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}
+label{display:flex;flex-direction:column;gap:.35rem;font-size:.95rem}
+input,select,button,textarea{font:inherit;padding:.6rem .8rem;border-radius:.6rem;border:1px solid var(--border)}
+button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}button.ghost{background:transparent}
+.hint{color:var(--muted);font-size:.9rem}
+.tbl-wrap{max-height:60vh;overflow:auto;border:1px solid var(--border);border-radius:.6rem}
+.badge{display:inline-block;padding:.2rem .5rem;border:1px solid var(--border);border-radius:.5rem;background:#f8fafc}.small{font-size:.85rem}
+table{border-collapse:collapse;width:100%}th,td{padding:.55rem .6rem;border-bottom:1px solid var(--border);text-align:left}
+th{background:#f1f5ff;position:sticky;top:0;z-index:1}
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Kehadiran — <span class="hint">Guru Lite v1.1</span></h1>
+
+  <section class="card">
+    <div class="row">
+      <label>Tarikh <input id="date" type="date"></label>
+      <label><span>Kunci Tarikh ke Hari Ini</span>
+        <select id="lockDate"><option value="">Tidak dikunci</option><option value="lock">Kunci</option></select>
+      </label>
+      <label>Nama Guru (opsyenal) <input id="teacher" placeholder="Contoh: Cikgu Aisyah"></label>
+      <label>Kelas <select id="kelas"></select></label>
+      <span class="badge">Enrolmen: <span id="enrol">0</span></span>
+      <span class="badge small">Disimpan: <span id="savedAt">—</span></span>
+    </div>
+    <div class="row">
+      <label>Kunci Kelas pada Peranti Ini <select id="lockClass"></select></label>
+      <button id="clearLock" class="ghost">Buka Kunci</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="row" style="justify-content:space-between">
+      <strong>Senarai Murid</strong>
+      <div class="row">
+        <button id="markAllHadir">Tanda Semua Hadir</button>
+        <button id="saveGuru" class="primary">Simpan</button>
+        <button id="exportGuru">Eksport CSV</button>
+        <button id="shareGuru">Kongsi/Emel (CSV)</button>
+        <button id="waShare" class="ghost">WhatsApp Admin (Ringkasan)</button>
+        <button id="mailtoShare" class="ghost">Emel Admin (Ringkasan)</button>
+      </div>
+    </div>
+    <div class="tbl-wrap" style="margin-top:.6rem">
+      <table id="tblGuru">
+        <thead><tr><th>#</th><th>Nama Murid</th><th>Kehadiran</th><th>Sebab (jika Tidak Hadir)</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h3 style="margin:.2rem 0">Roster Kelas (di peranti guru)</h3>
+    <div class="row">
+      <button id="addClass">Tambah Kelas</button>
+      <button id="importRoster">Import Roster CSV</button>
+      <button id="exportRoster">Eksport Roster CSV</button>
+      <button id="resetRoster" class="ghost">Reset ke Contoh</button>
+    </div>
+    <div id="rosterWrap" style="margin-top:.6rem"></div>
+    <div class="hint">Format CSV roster: <code>kelas,nama</code></div>
+  </section>
+
+  <section class="card">
+    <h3 style="margin:.2rem 0">Sunting Senarai Sebab Tidak Hadir (peranti ini)</h3>
+    <div class="row">
+      <textarea id="reasonsBox" style="width:100%;min-height:120px"></textarea>
+    </div>
+    <div class="hint">Satu sebab setiap baris. Masukkan <strong>Lain-lain</strong> jika mahu paparkan medan teks bebas.</div>
+  </section>
+</div>
+<script>
+(function(){
+  const KEY="att_guru_lite_v1_1"; const KEY_LOCK="att_guru_lock"; const KEY_TCH="att_guru_teacher"; const KEY_RSN="att_guru_reasons"; const KEY_LOCKDATE="att_guru_lockdate";
+  const $=id=>document.getElementById(id); const todayStr=()=>new Date().toISOString().slice(0,10);
+  function loadReasons(){ const s=localStorage.getItem(KEY_RSN); if(s){ return s.split('\\n').map(x=>x.trim()).filter(Boolean);} return ["Sakit","Urusan Keluarga","Cuti","Menanggu","Ponteng","Lewat","Aktiviti Luar","Lain-lain"]; }
+  let REASONS=loadReasons();
+
+  let db=load()||seed();
+  function seed(){return{roster:{"1 Marwah":["Ali","Aina","Aqil","Balqis","Danial"],"1 Safa":["Faris","Hana","Irfan","Mika","Sofia"]},attendance:{}}}
+  function save(){localStorage.setItem(KEY,JSON.stringify(db))} function load(){try{return JSON.parse(localStorage.getItem(KEY)||'')}catch(e){return null}}
+  function attKey(d,k){return d+'::'+k} function esc(s){return (s||'').replace(/[&<>\"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]))}
+  function fmtTime(s){try{return new Date(s).toLocaleString('ms-MY',{dateStyle:'medium',timeStyle:'short'})}catch(e){return s||''}}
+  function csvEsc(s){s=(s==null?'':String(s));return /[",\\n]/.test(s)?('"'+s.replace(/"/g,'""')+'"'):s}
+  function downloadBlob(c,n,t){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([c],{type:t||'text/plain'}));a.download=n;a.click();URL.revokeObjectURL(a.href)}
+
+  // init
+  $('date').value=todayStr();
+  $('teacher').value=localStorage.getItem(KEY_TCH)||'';
+  $('lockDate').value=localStorage.getItem(KEY_LOCKDATE)||'';
+  $('reasonsBox').value=REASONS.join('\\n');
+  renderRoster(); fillKelasOptions(); initLock(); applyDateLock(); renderTable();
+
+  // listeners
+  $('teacher').addEventListener('input',()=>localStorage.setItem(KEY_TCH,$('teacher').value||''));
+  $('kelas').addEventListener('change',()=>{$('enrol').textContent=db.roster[$('kelas').value]?.length||0;renderTable()});
+  $('date').addEventListener('change',()=>{ if($('lockDate').value==='lock'){ $('date').value=todayStr(); } renderTable(); });
+  $('lockDate').addEventListener('change',()=>{ localStorage.setItem(KEY_LOCKDATE,$('lockDate').value||''); applyDateLock(); renderTable(); });
+  $('reasonsBox').addEventListener('input',()=>{ REASONS=$('reasonsBox').value.split('\\n').map(x=>x.trim()).filter(Boolean); localStorage.setItem(KEY_RSN, REASONS.join('\\n')); renderTable(); });
+
+  function applyDateLock(){ const locked=$('lockDate').value==='lock'; $('date').disabled=locked; if(locked){ $('date').value=todayStr(); } }
+
+  function fillKelasOptions(){const sel=$('kelas'); sel.innerHTML=''; Object.keys(db.roster).sort((a,b)=>a.localeCompare(b,'ms')).forEach(k=>{const o=document.createElement('option');o.value=k;o.textContent=k;sel.appendChild(o)}); if(sel.options.length) sel.value=sel.options[0].value; $('enrol').textContent=db.roster[$('kelas').value]?.length||0}
+  function initLock(){refreshLock(); const locked=localStorage.getItem(KEY_LOCK)||''; if(locked&&db.roster[locked]){$('lockClass').value=locked; applyLock(locked)}}
+  function refreshLock(){const sel=$('lockClass'); sel.innerHTML=''; const o0=document.createElement('option');o0.value='';o0.textContent='(Tiada kunci — semua kelas)';sel.appendChild(o0); Object.keys(db.roster).sort((a,b)=>a.localeCompare(b,'ms')).forEach(k=>{const o=document.createElement('option');o.value=k;o.textContent=k;sel.appendChild(o)})}
+  $('lockClass').addEventListener('change',()=>{const v=$('lockClass').value; if(v){localStorage.setItem(KEY_LOCK,v);applyLock(v)}else{localStorage.removeItem(KEY_LOCK);applyLock('')}});
+  $('clearLock').onclick=()=>{localStorage.removeItem(KEY_LOCK);$('lockClass').value='';applyLock('')};
+  function applyLock(k){const locked=!!k; $('kelas').disabled=locked; if(locked&&db.roster[k]){$('kelas').value=k;$('enrol').textContent=db.roster[k].length} renderTable()}
+
+  function renderTable(){
+    const k=$('kelas').value,d=$('date').value,tb=document.querySelector('#tblGuru tbody'); tb.innerHTML='';
+    const names=(db.roster[k]||[]).slice().sort((a,b)=>a.localeCompare(b,'ms')); const pack=db.attendance[attKey(d,k)]; $('savedAt').textContent=pack?fmtTime(pack.savedAt):'—'; const map=new Map((pack?.records||[]).map(r=>[r.name,r])); let i=1;
+    names.forEach(nm=>{
+      const rec=map.get(nm)||{name:nm,hadir:1,sebab:''};
+      const tr=document.createElement('tr');
+      // dropdown reasons (editable list) + free text bila 'Lain-lain'
+      const rsnOpts = REASONS.map(x=>`<option ${rec.sebab&&REASONS.includes(rec.sebab)?(rec.sebab===x?'selected':''): (x==='Lain-lain'?'selected':'')}>${esc(x)}</option>`).join('');
+      const reasonSel=`<select data-name="${esc(nm)}" class="reasonSel">${rsnOpts}</select>`;
+      const reasonText=`<input data-name="${esc(nm)}" class="sebabText" placeholder="Nyatakan sebab..." value="${!REASONS.includes(rec.sebab)?esc(rec.sebab):''}" ${(rec.sebab&&!REASONS.includes(rec.sebab))?'':'style="display:none"'}>`;
+      tr.innerHTML=`<td>${i++}</td><td>${esc(nm)}</td>
+        <td><select data-name="${esc(nm)}" class="hadir"><option value="1" ${rec.hadir?'selected':''}>Hadir</option><option value="0" ${rec.hadir?'':'selected'}>Tidak Hadir</option></select></td>
+        <td>${reasonSel} ${reasonText}</td>`;
+      tb.appendChild(tr);
+    });
+    tb.querySelectorAll('.reasonSel').forEach(sel=>sel.addEventListener('change',e=>{
+      const row=e.target.closest('tr'); const txt=row.querySelector('.sebabText');
+      if(e.target.value==='Lain-lain'){txt.style.display='inline-block'; txt.focus();} else {txt.value=''; txt.style.display='none'}
+    }));
+  }
+
+  $('markAllHadir').onclick=()=>{document.querySelectorAll('#tblGuru select.hadir').forEach(s=>s.value='1')};
+
+  $('saveGuru').onclick=()=>{
+    const k=$('kelas').value,d=$('date').value; const recs=[];
+    document.querySelectorAll('#tblGuru tbody tr').forEach(tr=>{
+      const name=tr.querySelector('.hadir').getAttribute('data-name'); const hadir=parseInt(tr.querySelector('.hadir').value,10)||0;
+      const sel=tr.querySelector('.reasonSel'), s=sel.value; const txt=tr.querySelector('.sebabText'), t=(txt.value||'').trim();
+      const reason=s==='Lain-lain'?t:(s||''); recs.push({name,hadir,sebab:reason});
+    });
+    db.attendance[attKey(d,k)]={date:d,class:k,teacher:($('teacher').value||''),savedAt:new Date().toISOString(),records:recs};
+    save(); $('savedAt').textContent=fmtTime(db.attendance[attKey(d,k)].savedAt); alert('Disimpan.');
+  };
+
+  $('exportGuru').onclick=()=>{
+    const k=$('kelas').value,d=$('date').value; const pack=db.attendance[attKey(d,k)]; if(!pack) return alert('Sila simpan dahulu.');
+    const enrol=(db.roster[k]?.length)||0;
+    const csv=['tarikh,kelas,murid,hadir,sebab,enrolmen,guru,saved_at'].concat(
+      pack.records.map(r=>[d,k,r.name,r.hadir,r.sebab,enrol,(pack.teacher||''),(pack.savedAt||'')].map(csvEsc).join(','))
+    ).join('\\n');
+    downloadBlob(csv,`guru_${k}_${d}.csv`,'text/csv');
+  };
+
+  $('shareGuru').onclick=async()=>{
+    const k=$('kelas').value,d=$('date').value; const pack=db.attendance[attKey(d,k)]; if(!pack) return alert('Sila simpan dahulu.');
+    const enrol=(db.roster[k]?.length)||0;
+    const csv=['tarikh,kelas,murid,hadir,sebab,enrolmen,guru,saved_at'].concat(
+      pack.records.map(r=>[d,k,r.name,r.hadir,r.sebab,enrol,(pack.teacher||''),(pack.savedAt||'')].map(csvEsc).join(','))
+    ).join('\\n');
+    const filename=`guru_${k}_${d}.csv`;
+    try{
+      const file=new File([csv], filename, {type:'text/csv'});
+      if(navigator.canShare && navigator.canShare({files:[file]})){
+        await navigator.share({files:[file], title:'Data Kehadiran', text:`Kelas ${k} — ${d}`});
+        return;
+      }
+    }catch(err){}
+    downloadBlob(csv,filename,'text/csv'); alert('CSV dimuat turun. Lampirkan ke emel admin secara manual.');
+  };
+
+  $('waShare').onclick=()=>{
+    const k=$('kelas').value,d=$('date').value; const pack=db.attendance[attKey(d,k)]; if(!pack) return alert('Sila simpan dahulu.');
+    const enrol=(db.roster[k]?.length)||0; const hadir=pack.records.reduce((a,r)=>a+(r.hadir?1:0),0);
+    const absent=pack.records.filter(r=>!r.hadir).map(r=>`- ${r.name} (${r.sebab||'-'})`).join('\\n') || '- Tiada';
+    const pct = enrol? Math.round((hadir/enrol)*100):0;
+    const text = `Kehadiran ${k} — ${d}%0AEnrolmen: ${enrol}%0AHadir: ${hadir} (${pct}%%)%0ATidak hadir:%0A${encodeURIComponent(absent)}`;
+    window.open(`https://wa.me/?text=${text}`,'_blank');
+  };
+
+  $('mailtoShare').onclick=()=>{
+    const k=$('kelas').value,d=$('date').value; const pack=db.attendance[attKey(d,k)]; if(!pack) return alert('Sila simpan dahulu.');
+    const enrol=(db.roster[k]?.length)||0; const hadir=pack.records.reduce((a,r)=>a+(r.hadir?1:0),0);
+    const absent=pack.records.filter(r=>!r.hadir).map(r=>`- ${r.name} (${r.sebab||'-'})`).join('\\n') || '- Tiada';
+    const pct = enrol? Math.round((hadir/enrol)*100):0;
+    const subject = encodeURIComponent(`Kehadiran ${k} — ${d}`);
+    const body = encodeURIComponent(`Enrolmen: ${enrol}\nHadir: ${hadir} (${pct}%)\nTidak hadir:\n${absent}\n\nDilapor oleh: ${$('teacher').value||'-'}`);
+    window.location.href=`mailto:?subject=${subject}&body=${body}`;
+  };
+
+  // Roster section
+  function renderRoster(){const w=$('rosterWrap'); w.innerHTML=''; Object.keys(db.roster).sort((a,b)=>a.localeCompare(b,'ms')).forEach(k=>{const card=document.createElement('div'); card.className='card'; card.innerHTML=`<div class="row" style="justify-content:space-between"><strong>${k}</strong><div class="row"><button data-k="${k}" class="addStu">Tambah Murid</button><button data-k="${k}" class="delClass">Padam Kelas</button></div></div><div style="margin-top:.4rem"><textarea class="ta" data-k="${k}" spellcheck="false" style="width:100%;min-height:120px">${db.roster[k].join('\\n')}</textarea></div>`; w.appendChild(card)}); w.querySelectorAll('.ta').forEach(ta=>ta.addEventListener('input',e=>{const k=e.target.getAttribute('data-k'); db.roster[k]=e.target.value.split('\\n').map(s=>s.trim()).filter(Boolean); save(); if($('kelas').value===k){$('enrol').textContent=db.roster[k].length; renderTable();}})); w.querySelectorAll('.addStu').forEach(btn=>btn.onclick=e=>{const k=e.target.getAttribute('data-k'); db.roster[k].push('Nama Baharu'); save(); renderRoster(); if($('kelas').value===k) renderTable()}); w.querySelectorAll('.delClass').forEach(btn=>btn.onclick=e=>{const k=e.target.getAttribute('data-k'); if(!confirm('Padam kelas '+k+'?'))return; delete db.roster[k]; save(); renderRoster(); fillKelasOptions(); refreshLock(); renderTable()})}
+  $('addClass').onclick=()=>{const k=prompt('Nama kelas baharu?'); if(!k) return; if(db.roster[k]) return alert('Kelas sudah wujud.'); db.roster[k]=[]; save(); renderRoster(); fillKelasOptions(); refreshLock()};
+  $('importRoster').onclick=()=>{const inp=document.createElement('input'); inp.type='file'; inp.accept='.csv'; inp.onchange=()=>{const f=inp.files[0]; if(!f)return; const r=new FileReader(); r.onload=()=>{r.result.split(/\\r?\\n/).filter(Boolean).forEach(line=>{const [kelas,name]=(line.split(',').map(s=>(s||'').trim())); if(!kelas||!name)return; if(!db.roster[kelas]) db.roster[kelas]=[]; if(!db.roster[kelas].includes(name)) db.roster[kelas].push(name)}); save(); renderRoster(); fillKelasOptions(); refreshLock(); renderTable()}; r.readAsText(f)}; inp.click()};
+  $('exportRoster').onclick=()=>{const lines=['kelas,nama']; Object.keys(db.roster).forEach(k=>db.roster[k].forEach(n=>lines.push(`${csvEsc(k)},${csvEsc(n)}`))); downloadBlob(lines.join('\\n'),'roster_guru.csv','text/csv')};
+  function refreshLock(){const sel=$('lockClass'); sel.innerHTML=''; const o0=document.createElement('option');o0.value='';o0.textContent='(Tiada kunci — semua kelas)';sel.appendChild(o0); Object.keys(db.roster).sort((a,b)=>a.localeCompare(b,'ms')).forEach(k=>{const o=document.createElement('option');o.value=k;o.textContent=k;sel.appendChild(o)})}
+  $('resetRoster').onclick=()=>{if(confirm('Kembali ke contoh?')){db=seed(); save(); renderRoster(); fillKelasOptions(); refreshLock(); renderTable()}};
+})();
+</script>
+</body>
+</html>
